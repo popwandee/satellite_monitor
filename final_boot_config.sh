@@ -61,12 +61,12 @@ fi
 CONFIG_FILE="/home/cnx/satellite_monitor/satellite_monitor_config.json"
 
 if [ -f "$CONFIG_FILE" ]; then
-    TOKEN=$(grep -o '"telegram_bot_token": "[^"]*"' "$CONFIG_FILE" | cut -d'"' -f4 2>/dev/null)
-    CHAT_ID=$(grep -o '"telegram_chat_id": "[^"]*"' "$CONFIG_FILE" | cut -d'"' -f4 2>/dev/null)
+    TOKEN=$(grep '^TELEGRAM_BOT_TOKEN=' /home/cnx/satellite_monitor/.env 2>/dev/null | cut -d= -f2-)
+    CHAT_ID=$(grep '^TELEGRAM_CHAT_ID=' /home/cnx/satellite_monitor/.env 2>/dev/null | cut -d= -f2-)
     
     if [ "$TOKEN" != "" ] && [ "$CHAT_ID" != "" ]; then
         log "🛰️  Starting Satellite Monitor..."
-        nohup python3 /home/cnx/satellite_monitor/standalone_monitor.py >> /home/cnx/satellite_monitor/system_startup.log 2>&1 &
+        nohup python3 /home/cnx/satellite_monitor/standalone_monitor.py --loop >> /home/cnx/satellite_monitor/system_startup.log 2>&1 &
         
         # Save PID for monitoring
         MONITOR_PID=$!
@@ -101,7 +101,7 @@ EOF
 chmod +x "$BOOT_SCRIPT"
 
 # Add boot script to crontab for automatic execution
-echo "@reboot /home/cnx/boot_startup.sh" | crontab -
+(crontab -l 2>/dev/null | grep -vF "boot_startup.sh"; echo "@reboot /home/cnx/boot_startup.sh") | crontab -
 
 if crontab -l | grep -q "boot_startup.sh"; then
     echo "✓ Added to crontab @reboot"

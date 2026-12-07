@@ -1,0 +1,18 @@
+# secrets
+.env
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+
+# runtime
+*.log
+*.pid
+.DS_Store
+
+# monitor state
+tle_cache.json
+alert_state.json
+monitor.lock
+*.tmp

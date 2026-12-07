@@ -1,38 +1,29 @@
 #!/bin/bash
-# Cron job installer for Thailand Satellite Monitor
+# Add (or update) the monitor's cron entry. Other crontab entries are kept.
+set -euo pipefail
 
-CONFIG_FILE="/home/cnx/satellite_monitor/satellite_monitor_config.json"
-LOG_FILE="/home/cnx/satellite_monitor/monitor.log"
+DIR="$(cd "$(dirname "$0")" && pwd)"
+MARK="# satellite-monitor"
+PYTHON="$DIR/.venv/bin/python"
+[ -x "$PYTHON" ] || PYTHON="$(command -v python3)"
 
-echo "Installing cron job for satellite monitor..."
-
-# Read token to validate config
-TOKEN=$(grep -o '"telegram_bot_token": "[^"]*"' "$CONFIG_FILE" | cut -d'"' -f4)
-
-if [ "$TOKEN" == "" ]; then
-    echo "❌ Bot token not configured. Please run setup.sh first."
+if ! grep -q '^TELEGRAM_BOT_TOKEN=.' "$DIR/.env" 2>/dev/null; then
+    echo "❌ Bot token not configured. Run setup.sh first."
     exit 1
 fi
 
-# Add cron job (edit current crontab)
-echo "*/5 * * * * python3 /home/cnx/satellite_monitor/standalone_monitor.py >> $LOG_FILE 2>&1" | crontab -
-
-# Verify cron was installed
-CRONTAB=$(crontab -l)
-if echo "$CRONTAB" | grep -q "satellite_monitor"; then
-    echo "✅ Cron job installed successfully!"
-    echo ""
-    echo "Current crontab:"
-    echo "$CRONTAB" | grep satellite_monitor
-    echo ""
-    echo "To remove cron later: crontab -e and delete the line, or run:"
-    echo "  bash /home/cnx/satellite_monitor/remove_cron.sh"
-else
-    echo "⚠️  Could not verify cron installation."
+# crontab -l fails when there is no crontab; any other failure must not wipe it
+if ! CURRENT="$(LC_ALL=C crontab -l 2>&1)"; then
+    case "$CURRENT" in
+        *"no crontab"*) CURRENT="" ;;
+        *) echo "❌ Could not read crontab: $CURRENT"; exit 1 ;;
+    esac
 fi
 
-# Show logs location
-echo ""
-echo "Monitor will write logs to: $LOG_FILE"
-echo "To check recent activity:"
-echo "  tail -f $LOG_FILE"
+{
+    [ -n "$CURRENT" ] && printf '%s\n' "$CURRENT" | grep -vF "$MARK" || true
+    echo "*/5 * * * * \"$PYTHON\" \"$DIR/standalone_monitor.py\" >> \"$DIR/monitor.log\" 2>&1 $MARK"
+} | crontab -
+
+echo "✅ Cron job installed (every 5 minutes). Logs: $DIR/monitor.log"
+echo "Remove it with: bash $DIR/remove_cron.sh"

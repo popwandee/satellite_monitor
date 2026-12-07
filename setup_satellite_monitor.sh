@@ -28,72 +28,53 @@ read -p "Enter your Telegram Channel/Group Username: " CHANNEL_USERNAME
 # Step 3: Save configuration
 echo ""
 echo "Step 3: Saving Configuration..."
-cat > /home/cnx/satellite_monitor_config.json << EOF
+(umask 077; printf 'TELEGRAM_BOT_TOKEN=%s\nTELEGRAM_CHAT_ID=%s\n' "$BOT_TOKEN" "$CHANNEL_USERNAME" > /home/cnx/satellite_monitor/.env)
+chmod 600 /home/cnx/satellite_monitor/.env
+
+cat > /home/cnx/satellite_monitor/satellite_monitor_config.json << EOF
 {
-  "telegram_bot_token": "$BOT_TOKEN",
-  "telegram_channel_username": "$CHANNEL_USERNAME",
   "aoi_bounds": {
     "min_lat": 9.0,
     "max_lat": 21.0,
     "min_lon": 90.0,
     "max_lon": 105.0
   },
-  "satellite_names": [
-    "WORLDVIEW-1",
-    "WORLDVIEW-2", 
-    "WORLDVIEW-3",
-    "WORLDVIEW-LEGI001",
-    "WORLDVIEW-LEGI002"
-  ],
-  "notification_delay_minutes": 5
+  "satellites": {
+    "WORLDVIEW-1": 32060, "WORLDVIEW-2": 35946, "WORLDVIEW-3": 40115,
+    "LEGION-1": 59625, "LEGION-2": 59626, "LEGION-3": 60452,
+    "LEGION-4": 60453, "LEGION-5": 62900, "LEGION-6": 62901
+  },
+  "notification_delay_minutes": 5,
+  "check_interval_minutes": 5
 }
 EOF
 
-echo "✓ Config saved to /home/cnx/satellite_monitor_config.json"
+echo "✓ Config saved; credentials are in /home/cnx/satellite_monitor/.env"
 
 # Step 4: Install Python dependencies
 echo ""
 echo "Step 4: Installing Python Dependencies..."
-pip install sgp4 satellite requests python-telegram-bot --quiet 2>/dev/null || \
-{ echo "⚠ pip failed, try manually:"; echo "pip install sgp4 satellite requests"; }
+pip install -r /home/cnx/satellite_monitor/requirements.txt --quiet 2>/dev/null || \
+{ echo "⚠ pip failed, try manually:"; echo "pip install -r requirements.txt"; }
 
 # Step 5: Create cron job
 echo ""
 echo "Step 5: Setting up Cron Job..."
-CRON_SCHEDULE="*/10 * * * * /home/cnx/satellite_monitor_automator.py >> /home/cnx/monitor.log 2>&1"
-echo "$CRON_SCHEDULE" | crontab -
-
-# Step 6: Create startup script for service manager
-cat > /home/cnx/start_satellite_monitor.sh << 'SCRIPT'
-#!/bin/bash
-python3 /home/cnx/satellite_monitor_automator.py &
-disown
-tail -f /home/cnx/monitor.log
-SCRIPT
-chmod +x /home/cnx/start_satellite_monitor.sh
-
-echo "✓ Startup script created: /home/cnx/start_satellite_monitor.sh"
-echo ""
+bash /home/cnx/satellite_monitor/install_cron.sh
 
 # Step 7: Test the configuration
 echo "Step 6: Testing Telegram Connection..."
-python3 -c "
-import json
-with open('/home/cnx/satellite_monitor_config.json') as f:
-    config = json.load(f)
-print(f'✓ Bot Token set: {len(config[\"telegram_bot_token\"]) == 0} (False = configured)')
-print(f'✓ Channel/Group: {config[\"telegram_channel_username\"]}')
-"
+grep -q '^TELEGRAM_BOT_TOKEN=.' /home/cnx/satellite_monitor/.env && echo "✓ Bot token set" || echo "⚠ Bot token missing"
 
 echo ""
 echo "=========================================="
 echo "Setup Complete! Next Steps:"
 echo "=========================================="
-echo "1. Edit /home/cnx/satellite_monitor_config.json with your actual bot token"
+echo "1. Check the credentials in /home/cnx/satellite_monitor/.env"
 echo "2. Add people to the Telegram channel/group for notifications"
-echo "3. Start monitor: ./start_satellite_monitor.sh"
-echo "4. Or schedule via cron (already added: */10 * * * *)"
+echo "3. Test: python3 /home/cnx/satellite_monitor/standalone_monitor.py --dry-run"
+echo "4. Or schedule via cron (already added: */5 * * * *)"
 echo ""
-echo "Monitor runs every 10 minutes, checking when WorldView satellites"
+echo "Monitor runs every 5 minutes, checking when WorldView satellites"
 echo "pass over Thailand region and sending alerts to your Telegram channel."
 echo "=========================================="

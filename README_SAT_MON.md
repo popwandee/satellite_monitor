@@ -1,144 +1,63 @@
 # Satellite Overpass Monitor for Thailand AOI
 
-Automatically monitors when Vantor/WorldView satellites pass over Thailand region and sends Telegram notifications.
+Sends a Telegram message shortly before a WorldView or WorldView Legion satellite
+passes over 9–21°N, 90–105°E.
 
-## Features
+## Setup (Linux server)
 
-- Tracks WorldView/Vantor satellites (WORLDVIEW-1 through WORLDVIEW-4, Legion series)
-- Detects when satellites pass over: **9°N to 21°N, 90°E to 105°E** (Thailand + neighbors)
-- Sends alerts to Telegram channel/groups **5 minutes before predicted overpass**
-- Uses SGP4 orbital propagation for accurate predictions
-
-## Setup Instructions
-
-### 1. Install Dependencies
+The shell scripts expect the project at `/home/cnx/satellite_monitor/`.
 
 ```bash
-cd /home/cnx
-pip install -r requirements.txt
-pip install satellite pyotp python-telegram-bot
+cd /home/cnx/satellite_monitor
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env && chmod 600 .env    # then fill in both values
 ```
 
-### 2. Get Telegram Bot Token
+`.env`:
 
-1. Open Telegram and search for **@BotFather**
-2. Start a new conversation: `/newbot`
-3. Follow prompts to get your bot token (save it!)
-4. Create a group/channel for notifications
-
-### 3. Add Group Members
-
-Add users who should receive alerts to the Telegram channel/group created above.
-
-### 4. Configure Script
-
-Edit `/home/cnx/satellite_monitor_config.json`:
-
-```json
-{
-  "telegram_bot_token": "YOUR_TOKEN_HERE",
-  "telegram_channel_username": "@your_channel_name"
-}
+```
+TELEGRAM_BOT_TOKEN=your_token_from_BotFather
+TELEGRAM_CHAT_ID=@your_channel_or_numeric_id
 ```
 
-Example: `@ThailandImageryAlerts` or your group username.
+## Use
 
-### 5. Run the Monitor
-
-**Option A - Continuous Background Mode:**
 ```bash
-python /home/cnx/satellite_monitor_automator.py &
+.venv/bin/python standalone_monitor.py --predict 48   # list passes, sends nothing
+.venv/bin/python standalone_monitor.py --dry-run      # print alerts due now
+.venv/bin/python standalone_monitor.py                # check once and send
+bash install_cron.sh                                  # check every 5 minutes
+bash remove_cron.sh                                   # stop
 ```
 
-**Option B - Scheduled via Cron (recommended):**
+Use cron **or** a service running `standalone_monitor.py --loop`, not both.
+`satellite_monitor.service` uses the system `/usr/bin/python3`, so install the
+requirements there or point `ExecStart` at `.venv/bin/python`.
 
-Edit crontab: `crontab -e`
+## How it works
 
-Add this to run every 5 minutes:
-```bash
-*/5 * * * * /usr/bin/python3 /home/cnx/satellite_monitor_automator.py >> /home/cnx/monitor.log 2>&1
-```
+1. Orbit data (TLE) comes from CelesTrak, cached for 6 hours in `tle_cache.json`.
+   Data older than 7 days is not used.
+2. SGP4 propagates each orbit in 10-second steps.
+3. A pass is when the point directly below the satellite is inside the AOI.
+4. Alerts go out roughly 5–10 minutes ahead, once per pass (`alert_state.json`).
 
-**Option C - One-time test run:**
-```bash
-python /home/cnx/satellite_monitor_automator.py
-```
+## Settings
 
-## How It Works
-
-1. **Fetches latest satellite TLEs** (Two-Line Element sets) from CelesTrak or caches locally
-2. **Uses SGP4 propagator** to compute satellite positions every 5 minutes
-3. **Checks if any tracked satellites** are within AOI bounds
-4. **Sends Telegram notification** when overpass detected
-
-## WorldView Satellites Tracked
-
-| Satellite | Launch Date | Status | Notes |
-|-----------|-------------|--------|-------|
-| WorldView-1 | 2007 | ✅ Active | Pan @ 50cm |
-| WorldView-2 | 2009 | ✅ Active | Pan + 8 bands @ 46cm |
-| WorldView-3 | 2014 | ✅ Active | Pan + SWIR @ 31cm |
-| WorldView-4 | 2016 | ❌ Decommissioned 2019 | - |
-| WorldView Legion (x6) | 2024-2025 | ✅ Active | 34cm pan + multispectral |
-
-Note: Actual satellite names in TLE files may differ slightly. The script matches by partial name.
-
-## Notification Format
-
-```
-🛰️ Satellite Overpass Alert
-
-🗺️ Satellite: WORLDVIEW-1
-⏰ Time: 14:23:45 UTC (21:23:45 GMT+7)
-📍 Latitude: 13.2456°N
-📍 Longitude: 98.7234°E
-🚀 Coverage: Near your Thailand AOI!
-
----
-WorldView / Vantor imagery may be acquired during this overpass.
-Visit https://hub.vantor.com to check for new imagery after acquisition.
-```
+`satellite_monitor_config.json` holds the AOI, the satellites (name and NORAD
+catalogue number), `notification_delay_minutes` and `check_interval_minutes`.
+If you change the interval, change the cron schedule to match.
 
 ## Limitations
 
-- **Predicts satellite passes, not actual imaging** - Satellites image based on sun/sky conditions and mission priorities
-- **No guarantee of available imagery** - Just because a satellite passes doesn't mean usable images exist
-- **Requires internet connection** to fetch TLE data if not cached
-- **Telegram rate limits** - Script waits 1 second between messages to avoid being blocked
+- A pass does not mean an image was taken.
+- Satellites can image off to the side, so they may cover the AOI without passing
+  directly over it. Those cases are not reported.
+- Night passes are reported too, although optical imaging needs daylight.
 
-## Alternative: Use Satellite Tracking Web Apps
+## Tests
 
-If you prefer browser-based solutions without running scripts:
-
-- [Satvis](https://satvis.app) - Free browser tracker with notifications
-- [SkyLive](https://skylive.app) - 3D globe with pass predictions
-- [N2YO Satellite Tracker](https://www.n2yo.com) - Online tracking
-
-Add those to Telegram via screenshot sharing if overpass detected.
-
-## Monitoring WorldView Imagery Availability
-
-Since satellite passes don't guarantee imagery, also consider:
-
-1. **Vantor Hub Portal** (hub.vantor.com) - Subscribe for full access
-2. **Monitor API** - Requires Vantor Hub subscription (~$10k/year or pay-per-credit)
-3. **Third-party services** like UP42 that aggregate commercial imagery
-
-The overpass monitor gives you advance notice when imaging *could* occur, but to see actual imagery you'll need to check Vantor's platforms.
-
-## Logs
-
-Check `/home/cnx/monitor.log` for execution history and errors.
-
-## Troubleshooting
-
-| Issue | Solution |
-|-------|----------|
-| "Telegram token not configured" | Edit config.json with your bot token |
-| Satellites don't appear | Verify TLE data is being fetched; check network |
-| Messages delayed | Check rate limiting; Telegram requires 3s between messages |
-| SGP4 errors | Run `python -c 'import sgp4; sgp4.initialize()'` to test |
-
-## License
-
-MIT License - Use freely for monitoring your AOI imagery interests.
+```bash
+.venv/bin/python -m unittest discover -s tests -t .
+```

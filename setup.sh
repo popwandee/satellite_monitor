@@ -2,20 +2,17 @@
 # Interactive setup script for Thailand Satellite Monitor
 # Guides you through adding Telegram bot credentials
 
-CONFIG_FILE="/home/cnx/satellite_monitor/satellite_monitor_config.json"
-
 echo "=========================================="
 echo "🛰️  Satellite Monitor Setup"
 echo "=========================================="
 echo ""
 
 # Read current config
-TOKEN=$(grep -o '"telegram_bot_token": "[^"]*"' "$CONFIG_FILE" | cut -d'"' -f4)
-CHAT_ID=$(grep -o '"telegram_chat_id": "[^"]*"' "$CONFIG_FILE" | cut -d'"' -f4)
+TOKEN=$(grep '^TELEGRAM_BOT_TOKEN=' /home/cnx/satellite_monitor/.env 2>/dev/null | cut -d= -f2-)
+CHAT_ID=$(grep '^TELEGRAM_CHAT_ID=' /home/cnx/satellite_monitor/.env 2>/dev/null | cut -d= -f2-)
 
 if [ -n "$TOKEN" ] && [ "$TOKEN" != "" ]; then
     echo "✅ Bot token already configured:"
-    echo "$TOKEN"
 else
     echo "Step 1: Get your Telegram Bot Token"
     echo "------------------------------------"
@@ -56,22 +53,10 @@ echo ""
 echo "Step 3: Save Configuration"
 echo "---------------------------"
 
-# Update config file using Python to avoid shell quoting issues
-python3 << EOF
-import json
-
-config = {}
-with open("$CONFIG_FILE") as f:
-    config = json.load(f)
-
-config["telegram_bot_token"] = "$TOKEN"
-config["telegram_chat_id"] = "$CHAT_ID"
-
-with open("$CONFIG_FILE", "w") as f:
-    json.dump(config, f, indent=2)
-
-print("✅ Configuration saved to:", "$CONFIG_FILE")
-EOF
+# Secrets go to .env (readable by the owner only)
+(umask 077; printf 'TELEGRAM_BOT_TOKEN=%s\nTELEGRAM_CHAT_ID=%s\n' "$TOKEN" "$CHAT_ID" > /home/cnx/satellite_monitor/.env)
+chmod 600 /home/cnx/satellite_monitor/.env
+echo "✅ Credentials saved to: /home/cnx/satellite_monitor/.env"
 
 echo ""
 echo "=========================================="

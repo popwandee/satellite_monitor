@@ -1,22 +1,21 @@
 {
-  "telegram_bot_token": "9269719634:AAEAZyUHXSS3_yFo1l-3RFI2L9cXAwddPcc",
-  "telegram_chat_id": "-1005741700014",
   "aoi_bounds": {
     "min_lat": 9.0,
     "max_lat": 21.0,
     "min_lon": 90.0,
     "max_lon": 105.0
   },
-  "satellite_names": [
-    "WORLDVIEW-1",
-    "WORLDVIEW-2",
-    "WORLDVIEW-3",
-    "WORLDVIEW-4",
-    "WORLDVIEW-LEGI001",
-    "WORLDVIEW-LEGI002",
-    "WORLDVIEW-LEGI003",
-    "WORLDVIEW-LEGI004"
-  ],
+  "satellites": {
+    "WORLDVIEW-1": 32060,
+    "WORLDVIEW-2": 35946,
+    "WORLDVIEW-3": 40115,
+    "LEGION-1": 59625,
+    "LEGION-2": 59626,
+    "LEGION-3": 60452,
+    "LEGION-4": 60453,
+    "LEGION-5": 62900,
+    "LEGION-6": 62901
+  },
   "notification_delay_minutes": 5,
   "check_interval_minutes": 5
 }

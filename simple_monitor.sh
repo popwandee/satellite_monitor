@@ -2,8 +2,11 @@
 # Simple satellite overpass monitor for Thailand AOI
 # Runs every minute, checks when Vantor/WorldView satellites pass overhead
 
+ENV_FILE="$(dirname "$0")/.env"
+[ -f "$ENV_FILE" ] && { set -a; . "$ENV_FILE"; set +a; }
+
 BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-}"
-CHANNEL_ID="${TELEGRAM_CHAT_ID:-8015260353}"
+CHANNEL_ID="${TELEGRAM_CHAT_ID:-}"
 
 # AOI bounds: Thailand + neighbors
 LAT_MIN=9.0

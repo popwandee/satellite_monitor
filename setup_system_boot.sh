@@ -14,14 +14,14 @@ fi
 
 # 2. Start Satellite Monitor
 if [ -f "/home/cnx/satellite_monitor/standalone_monitor.py" ] && \
-   grep -q '"telegram_bot_token": "[^"]*"' /home/cnx/satellite_monitor/satellite_monitor_config.json 2>/dev/null; then
+   [ -f /home/cnx/satellite_monitor/.env ]; then
     
-    TOKEN=$(grep -o '"telegram_bot_token": "[^"]*"' /home/cnx/satellite_monitor/satellite_monitor_config.json | cut -d'"' -f4)
-    CHAT_ID=$(grep -o '"telegram_chat_id": "[^"]*"' /home/cnx/satellite_monitor/satellite_monitor_config.json | cut -d'"' -f4)
+    TOKEN=$(grep '^TELEGRAM_BOT_TOKEN=' /home/cnx/satellite_monitor/.env 2>/dev/null | cut -d= -f2-)
+    CHAT_ID=$(grep '^TELEGRAM_CHAT_ID=' /home/cnx/satellite_monitor/.env 2>/dev/null | cut -d= -f2-)
     
     if [ "$TOKEN" != "" ] && [ "$CHAT_ID" != "" ]; then
         echo "Starting Satellite Monitor..." >> /home/cnx/.boot.log
-        nohup python3 /home/cnx/satellite_monitor/standalone_monitor.py >> /home/cnx/satellite_monitor/system_startup.log 2>&1 &
+        nohup python3 /home/cnx/satellite_monitor/standalone_monitor.py --loop >> /home/cnx/satellite_monitor/system_startup.log 2>&1 &
         echo $$ > /home/cnx/satellite_monitor/.monitor.pid
     else
         echo "Warning: Satellite monitor not configured, skipping start" >> /home/cnx/.boot.log
@@ -46,7 +46,7 @@ TARGETS
 echo "✓ Boot services script created"
 
 # Add to crontab for auto-start on reboot
-echo "@reboot /home/cnx/.config/systemd/user/boot-services" | crontab -
+(crontab -l 2>/dev/null | grep -vF "boot-services"; echo "@reboot /home/cnx/.config/systemd/user/boot-services") | crontab -
 
 if crontab -l 2>/dev/null | grep -q "boot-services"; then
     echo "✓ Crontab updated with boot services"
