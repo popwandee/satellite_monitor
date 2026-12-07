@@ -1,0 +1,24 @@
+[Unit]
+Description=Thailand Satellite Overpass Monitor Service
+Documentation=https://hermes-agent.nousresearch.com/docs
+After=network.target
+
+[Service]
+Type=simple
+User=cnx
+WorkingDirectory=/home/cnx/satellite_monitor
+ExecStart=/usr/bin/python3 /home/cnx/satellite_monitor/standalone_monitor.py
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=satellite-monitor
+
+# Security hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/cnx/satellite_monitor
+
+[Install]
+WantedBy=multi-user.target
