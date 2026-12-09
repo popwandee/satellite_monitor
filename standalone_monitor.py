@@ -42,7 +42,16 @@ EARTH_E2 = 6.69437999014e-3
 
 def load_config():
     with open(CONFIG_PATH) as f:
-        return json.load(f)
+        config = json.load(f)
+    # ถ้ามี multi-aoi กำหนด default ให้ใช้ Thailand (พื้นที่ใหญ่เดิม)
+    if "aois" in config and "thailand" in config["aois"]:
+        config["aoi_bounds"] = config["aois"]["thailand"]
+    else:
+        config.setdefault("aoi_bounds", config.get("aoi_bounds", {
+            "min_lat": 9.0, "max_lat": 21.0,
+            "min_lon": 90.0, "max_lon": 105.0
+        }))
+    return config
 
 
 def read_json(path):
@@ -201,6 +210,109 @@ def check_once(config, token, chat_id, now, dry_run=False):
     return ok
 
 
+ENV_STATE_PATH = BASE_DIR / "env_state.json"
+WEATHER_COOLDOWN = timedelta(hours=3)   # repeat an unchanged weather alert at most this often
+PM25_COOLDOWN = timedelta(hours=6)
+
+
+def _due(state, key, now, minutes):
+    last = state.get(key, {}).get("checked")
+    return not last or now - datetime.fromisoformat(last) >= timedelta(minutes=minutes)
+
+
+def _should_send(entry, signature, now, cooldown):
+    """Send when the alert is new or changed, or the cooldown passed. Empty signature = all clear."""
+    if not signature:
+        entry.pop("signature", None)
+        return False
+    if entry.get("signature") != signature:
+        return True
+    return now - datetime.fromisoformat(entry["sent"]) >= cooldown
+
+
+def _deliver(message, token, chat_id, dry_run):
+    if dry_run:
+        print(message, end="\n\n")
+        return True
+    return send_telegram_message(token, chat_id, message)
+
+
+def check_environment(config, token, chat_id, now, dry_run=False):
+    """Chiang Mai weather and PM2.5 alerts. Failures are logged, never silent."""
+    state = read_json(ENV_STATE_PATH)
+    ok = True
+
+    weather_cfg = config.get("weather", {})
+    if weather_cfg.get("enable") and _due(state, "weather", now, weather_cfg.get("check_interval_minutes", 30)):
+        entry = state.setdefault("weather", {})
+        entry["checked"] = now.isoformat()
+        try:
+            from weather_monitor import fetch_weather, check_severe_conditions, format_chiang_mai_alert
+            station = fetch_weather()
+            if "error" in station:
+                raise RuntimeError(station["error"])
+            status = check_severe_conditions(station)
+            signature = ",".join(sorted(c["type"] for c in status["conditions"] if c.get("alert")))
+            if _should_send(entry, signature, now, WEATHER_COOLDOWN):
+                if _deliver(format_chiang_mai_alert(station, status), token, chat_id, dry_run):
+                    entry.update(signature=signature, sent=now.isoformat())
+                    print(f"{now.isoformat()} sent weather alert ({signature})")
+                else:
+                    ok = False
+        except Exception as e:
+            print(f"Weather check failed: {type(e).__name__}: {e}", file=sys.stderr)
+            ok = False
+
+    air_cfg = config.get("air_quality", {})
+    if air_cfg.get("enable") and _due(state, "pm25", now, air_cfg.get("check_interval_minutes", 30)):
+        entry = state.setdefault("pm25", {})
+        entry["checked"] = now.isoformat()
+        try:
+            from pm25_monitor import fetch_pm25, format_pm25_alert
+            data = fetch_pm25(air_cfg.get("pm25_thresholds"))
+            if "error" in data:
+                raise RuntimeError(data["error"])
+            min_pm25 = air_cfg.get("telegram_alert_when_above", 25)
+            levels = [a["level"] for a in data["status"]]
+            # signature = highest level reached; nothing is sent below telegram_alert_when_above
+            signature = (levels[-1] if levels else "above_min") if data["pm25"] > min_pm25 else ""
+            if _should_send(entry, signature, now, PM25_COOLDOWN):
+                if _deliver(format_pm25_alert(data), token, chat_id, dry_run):
+                    entry.update(signature=signature, sent=now.isoformat())
+                    print(f"{now.isoformat()} sent PM2.5 alert ({data['pm25']:.1f}, {signature})")
+                else:
+                    ok = False
+        except Exception as e:
+            print(f"PM2.5 check failed: {type(e).__name__}: {e}", file=sys.stderr)
+            ok = False
+
+    if not dry_run:
+        write_json(ENV_STATE_PATH, state)
+    return ok
+
+
+def env_report(config, token, chat_id, dry_run=False):
+    """Send the current weather and PM2.5 once, whatever the thresholds."""
+    from weather_monitor import fetch_weather, check_severe_conditions, format_chiang_mai_alert
+    from pm25_monitor import fetch_pm25, format_pm25_alert
+
+    ok = True
+    station = fetch_weather()
+    if "error" in station:
+        print(f"Weather check failed: {station['error']}", file=sys.stderr)
+        ok = False
+    else:
+        ok &= _deliver(format_chiang_mai_alert(station, check_severe_conditions(station)),
+                       token, chat_id, dry_run)
+    data = fetch_pm25(config.get("air_quality", {}).get("pm25_thresholds"))
+    if "error" in data:
+        print(f"PM2.5 check failed: {data['error']}", file=sys.stderr)
+        ok = False
+    else:
+        ok &= _deliver(format_pm25_alert(data), token, chat_id, dry_run)
+    return bool(ok)
+
+
 def print_schedule(config, now, hours):
     tles = get_tles(config["satellites"], now)
     rows = []
@@ -220,18 +332,29 @@ def main(argv=None):
     parser.add_argument("--loop", action="store_true", help="keep checking (for a service)")
     parser.add_argument("--dry-run", action="store_true", help="print alerts instead of sending")
     parser.add_argument("--predict", type=int, metavar="HOURS", help="list upcoming passes")
+    parser.add_argument("--env-report", action="store_true",
+                        help="send (or with --dry-run print) current weather and PM2.5 now")
+    parser.add_argument("--aoi", choices=["thailand", "chiang_mai"], default=None, 
+                       help="select AOI region (default: thailand)")
     args = parser.parse_args(argv)
 
     load_env()
     config = load_config()
+    # ถ้าผู้ใช้ระบุ --aoi เฉพาะ ให้ override aois bounds
+    if args.aoi and args.aoi in config.get("aois", {}):
+        config["aoi_bounds"] = config["aois"][args.aoi]
+        print(f"Using AOI: {args.aoi} (bounds: {config['aoi_bounds']})")
+
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
-
+    
     if args.predict:
         return 0 if print_schedule(config, datetime.now(timezone.utc), args.predict) else 1
     if not args.dry_run and not (token and chat_id):
         print("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env", file=sys.stderr)
         return 1
+    if args.env_report:
+        return 0 if env_report(config, token, chat_id, args.dry_run) else 1
 
     with open(LOCK_PATH, "w") as lock:
         try:
@@ -241,6 +364,9 @@ def main(argv=None):
             return 0
         while True:
             ok = check_once(config, token, chat_id, datetime.now(timezone.utc), args.dry_run)
+
+            check_environment(config, token, chat_id, datetime.now(timezone.utc), args.dry_run)
+
             if not args.loop:
                 return 0 if ok else 1
             time.sleep(config["check_interval_minutes"] * 60)

@@ -16,3 +16,4 @@ tle_cache.json
 alert_state.json
 monitor.lock
 *.tmp
+env_state.json

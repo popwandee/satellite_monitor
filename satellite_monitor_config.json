@@ -17,5 +17,46 @@
     "LEGION-6": 62901
   },
   "notification_delay_minutes": 5,
-  "check_interval_minutes": 5
+  "check_interval_minutes": 5,
+  "aois": {
+    "thailand": {
+      "min_lat": 9.0,
+      "max_lat": 21.0,
+      "min_lon": 90.0,
+      "max_lon": 105.0,
+      "description": "Thailand"
+    },
+    "chiang_mai": {
+      "min_lat": 18.5,
+      "max_lat": 19.7,
+      "min_lon": 98.8,
+      "max_lon": 100.2,
+      "description": "Chiang Mai Province"
+    }
+  },
+  "weather": {
+    "enable": true,
+    "check_interval_minutes": 30,
+    "api_credentials": {
+      "uid": "",
+      "ukey": ""
+    },
+    "alert_keywords": [
+      "\u0e1d\u0e19\u0e15\u0e01\u0e2b\u0e19\u0e31\u0e01",
+      "\u0e1f\u0e49\u0e32\u0e04\u0e30\u0e19\u0e2d\u0e07",
+      "\u0e2d\u0e38\u0e13\u0e2b\u0e20\u0e39\u0e21\u0e34\u0e2a\u0e39\u0e07"
+    ]
+  },
+  "air_quality": {
+    "enable": true,
+    "check_interval_minutes": 30,
+    "pm25_thresholds": {
+      "warning": 15,
+      "alert": 50,
+      "severe": 75,
+      "emergency": 100
+    },
+    "preferred_source": "AQICN",
+    "telegram_alert_when_above": 25
+  }
 }
